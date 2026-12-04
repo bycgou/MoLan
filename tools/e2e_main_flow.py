@@ -65,7 +65,8 @@ def sse_stream(path, body, token, log_path):
         event_name, data_lines = None, []
         while True:
             line = resp.read(1)
-            while line and line[-1] != b"\n":
+            # 注意：bytes[-1] 返回 int，必须用切片 line[-1:] 才能与 b"\n" 正确比较
+            while line and line[-1:] != b"\n":
                 chunk = resp.read(1)
                 if not chunk:
                     break

@@ -18,6 +18,12 @@ Thumbs.db
 backend/target/
 backend/*.class
 backend/*.jar
+
+# ========================
+# Python
+# ========================
+__pycache__/
+*.pyc
 backend/*.war
 backend/.mvn/wrapper/maven-wrapper.jar
 
