@@ -12,7 +12,7 @@ import sys
 import time
 from collections import Counter
 
-from e2e_main_flow import http_json, sse_stream
+from e2e_main_flow import CTX, http_json, sse_stream
 
 
 def main():
@@ -32,11 +32,11 @@ def main():
         password = f.read().strip()
 
     print(f"[1/3] 登录 {args.username} ...")
-    login = http_json("POST", "/api/auth/login",
+    login = http_json("POST", f"{CTX}/auth/login",
                       {"username": args.username, "password": password}, timeout=30)
     token = login["token"]
 
-    active_cfg = http_json("GET", "/api/llm-config/active", token=token, timeout=30)
+    active_cfg = http_json("GET", f"{CTX}/llm-config/active", token=token, timeout=30)
     cfg_id = active_cfg["configId"] if active_cfg else None
     print(f"      活动 LLM 配置: {cfg_id}")
 
@@ -49,13 +49,13 @@ def main():
     else:
         print(f"[2/3] 生成第 {args.arc_index} 卷章纲 ...")
         t0 = time.time()
-        outlines = http_json("POST", f"/api/wizard/novel/{args.novel_id}/arc/{args.arc_index}/chapter-outlines",
+        outlines = http_json("POST", f"{CTX}/wizard/novel/{args.novel_id}/arc/{args.arc_index}/chapter-outlines",
                              token=token, timeout=3600)
         print(f"      得到 {len(outlines)} 章章纲，耗时 {time.time()-t0:.1f}s")
         for o in outlines[:6]:
             print(f"      - 第{o.get('chapterNum')}章 {o.get('chapterTitle')}")
 
-        http_json("PUT", f"/api/wizard/novel/{args.novel_id}/arc/{args.arc_index}/chapter-outlines",
+        http_json("PUT", f"{CTX}/wizard/novel/{args.novel_id}/arc/{args.arc_index}/chapter-outlines",
                   outlines, token=token, timeout=60)
         print("      章纲已确认入库")
 
@@ -68,7 +68,7 @@ def main():
         "llmConfigId": cfg_id,
     }
     t0 = time.time()
-    events = sse_stream("/api/chapter/stream-write", body, token, args.sse_log)
+    events = sse_stream(f"{CTX}/chapter/stream-write", body, token, args.sse_log)
     elapsed = time.time() - t0
 
     names = [e[0] for e in events]

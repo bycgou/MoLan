@@ -5,6 +5,7 @@
 所有口令只经命令行参数/--passfile 传入，不落盘到本仓库。
 
 用法：
+  MOLAN_BASE=http://127.0.0.1:21160/xingpengbo/api \
   python3 tools/e2e_main_flow.py --username xpb_s3 --passfile ~/.xpb_s3_pass \
       --novel-name "..." --genre xianxia --sse-log docs/e2e_sse_log_2026-12-04.log
 """
@@ -17,7 +18,9 @@ import http.client
 import urllib.parse
 
 BASE = os.environ.get("MOLAN_BASE", "http://127.0.0.1:21160")
-CTX = "/api"
+# context-path 随部署而变（如 /xingpengbo/api），必须从 BASE 的路径段取，
+# 否则 http_json 只用主机端口、路径前缀被丢弃，请求直接 404
+CTX = os.environ.get("MOLAN_CTX") or urllib.parse.urlparse(BASE).path.rstrip("/")
 
 
 def http_json(method, path, body=None, token=None, timeout=3600):
