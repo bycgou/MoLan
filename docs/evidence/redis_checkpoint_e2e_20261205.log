@@ -1,0 +1,5 @@
+# Redis checkpoint scan pattern=xpb:novel:checkpoint:* start=2026-12-05 10:15:02 window=1500s
+[10:20:37] NEW key=xpb:novel:checkpoint:fe4321424581468984dbfb642078b983:5:outline ttl=3599s
+
+# distinct checkpoint keys observed = 1
+#   xpb:novel:checkpoint:fe4321424581468984dbfb642078b983:5:outline  (ttl_at_discovery=3599s)
