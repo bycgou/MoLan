@@ -102,6 +102,8 @@ public class GraphRunner {
 
             log.info("[GraphRunner] Executing node: {} (iter={}, mode={})", currentNode, iterations, mode);
 
+            Instant nodeStart = Instant.now();
+
             if (nodeExecutor != null) {
                 state = nodeExecutor.execute(node, state, mode);
             } else {
@@ -125,7 +127,7 @@ public class GraphRunner {
 
             Instant now = Instant.now();
             state = StateHelper.appendTrace(state, NodeExecutionRecord.success(
-                    currentNode, state.getMode(), now, now,
+                    currentNode, state.getMode(), nodeStart, now,
                     state.getAuthorDirective(), Map.of()));
 
             if (definition.isFanOut(currentNode, mode)) {

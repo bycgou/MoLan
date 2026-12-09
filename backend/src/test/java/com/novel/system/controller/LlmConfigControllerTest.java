@@ -87,4 +87,65 @@ class LlmConfigControllerTest {
         assertEquals("配置不存在", response.getMessage());
         verify(llmConfigService, never()).deleteConfig(anyString());
     }
+
+    // ===== API Key 脱敏：创建与更新的响应体都不得回吐明文 Key =====
+
+    private static final String PLAIN_KEY = "sk-abcdefghijklmnop";
+
+    @Test
+    void createConfig_masksApiKeyInResponse() {
+        when(httpRequest.getAttribute("userId")).thenReturn(OWNER_ID);
+        LlmConfig saved = new LlmConfig();
+        saved.setConfigId("new-id");
+        saved.setUserId(OWNER_ID);
+        saved.setApiKey(PLAIN_KEY);
+        when(llmConfigService.createConfig(any(LlmConfig.class))).thenReturn(saved);
+
+        LlmConfig request = new LlmConfig();
+        request.setConfigName("Test Config");
+        request.setApiKey(PLAIN_KEY);
+
+        ApiResponse<LlmConfig> response = controller.createConfig(request, httpRequest);
+
+        assertEquals(200, response.getCode());
+        assertNotNull(response.getData());
+        assertEquals("sk-a****mnop", response.getData().getApiKey());
+        assertNotEquals(PLAIN_KEY, response.getData().getApiKey());
+    }
+
+    @Test
+    void updateConfig_masksApiKeyInResponse() {
+        when(httpRequest.getAttribute("userId")).thenReturn(OWNER_ID);
+        when(llmConfigService.getConfigById(CONFIG_ID)).thenReturn(existingConfig);
+        LlmConfig updated = new LlmConfig();
+        updated.setConfigId(CONFIG_ID);
+        updated.setUserId(OWNER_ID);
+        updated.setApiKey(PLAIN_KEY);
+        when(llmConfigService.updateConfig(any(LlmConfig.class))).thenReturn(updated);
+
+        LlmConfig request = new LlmConfig();
+        request.setApiKey(PLAIN_KEY);
+
+        ApiResponse<LlmConfig> response = controller.updateConfig(CONFIG_ID, request, httpRequest);
+
+        assertEquals(200, response.getCode());
+        assertNotNull(response.getData());
+        assertEquals("sk-a****mnop", response.getData().getApiKey());
+        assertNotEquals(PLAIN_KEY, response.getData().getApiKey());
+    }
+
+    @Test
+    void createConfig_shortApiKey_isFullyMasked() {
+        when(httpRequest.getAttribute("userId")).thenReturn(OWNER_ID);
+        LlmConfig saved = new LlmConfig();
+        saved.setApiKey("short");
+        when(llmConfigService.createConfig(any(LlmConfig.class))).thenReturn(saved);
+
+        LlmConfig request = new LlmConfig();
+        request.setApiKey("short");
+
+        ApiResponse<LlmConfig> response = controller.createConfig(request, httpRequest);
+
+        assertEquals("****", response.getData().getApiKey());
+    }
 }

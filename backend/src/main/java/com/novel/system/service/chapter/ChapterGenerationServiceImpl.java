@@ -78,6 +78,7 @@ public class ChapterGenerationServiceImpl implements ChapterGenerationService {
     private final com.novel.system.repository.mongo.NovelGraphRepository novelGraphRepository;
     private final ObjectMapper objectMapper;
     private final com.novel.system.ai.chain.ChapterGenerationChain chapterGenerationChain;
+    private final com.novel.system.service.quota.QuotaService quotaService;
     private final ChapterSaveService chapterSaveService;
     private final StyleCheckerService styleCheckerService;
     private final ChapterPostProcessService chapterPostProcessService;
@@ -390,10 +391,19 @@ public class ChapterGenerationServiceImpl implements ChapterGenerationService {
     public String generateChapterAsync(ChapterGenerationRequest request) {
         String taskId = UUID.randomUUID().toString();
         log.info("启动异步章节生成任务，任务ID: {}", taskId);
-        
+
+        // 按用户维度的配额校验：当日生成次数 + 并发任务上限
+        String userId = getCurrentUserId();
+        com.novel.system.service.quota.QuotaDecision quota = quotaService.acquire(userId);
+        if (!quota.allowed()) {
+            log.warn("异步生成请求被配额拒绝: userId={}, reason={}", userId, quota.reason());
+            updateTaskStatus(taskId, "FAILED", quota.reason());
+            return taskId;
+        }
+
         // 立即更新任务状态
         updateTaskStatus(taskId, "GENERATING", "章节生成中...");
-        
+
         // 异步执行，不阻塞主线程
         SecurityContext securityContext = SecurityContextHolder.getContext();
         CompletableFuture.runAsync(() -> {
@@ -407,10 +417,26 @@ public class ChapterGenerationServiceImpl implements ChapterGenerationService {
                 updateTaskStatus(taskId, "FAILED", "章节生成失败: " + e.getMessage());
             } finally {
                 SecurityContextHolder.clearContext();
+                quotaService.release(userId);
             }
         }, ioTaskExecutor);
-        
+
         return taskId;
+    }
+
+    /**
+     * 从 SecurityContextHolder 取当前登录用户 ID；取不到返回 null（不参与配额统计）。
+     */
+    private String getCurrentUserId() {
+        org.springframework.security.core.Authentication auth =
+                SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof String) {
+            String principal = (String) auth.getPrincipal();
+            if (!"anonymousUser".equals(principal)) {
+                return principal;
+            }
+        }
+        return null;
     }
     
     /**

@@ -767,6 +767,7 @@ async function handleGenerateChapterStream(form: GenerateForm & { ideaIndex: num
       chapterNum: form.chapterNum,
       outline: outlineData.value?.outline || '',
       llmConfigId: form.configId,
+      mode: form.mode,
     })
 
     const response = await fetch(apiUrl('/api/chapter/stream-write'), {

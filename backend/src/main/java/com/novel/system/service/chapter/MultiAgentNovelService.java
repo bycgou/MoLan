@@ -130,11 +130,35 @@ public class MultiAgentNovelService {
         return doWriteChapter(novelId, chapterNum, userIntent, styleCardId, llmConfigId, sseEmitter, cancelFlag);
     }
 
+    /**
+     * 流式写章节（显式指定写作模式）。
+     * requestedMode 为 null 时沿用默认推导：有 SSE 通道走 STREAMING，否则走 FULL。
+     */
+    public AgentExecutionResult writeChapterStreaming(String novelId, int chapterNum,
+                                                       String userIntent, String styleCardId,
+                                                       String llmConfigId,
+                                                       SseEmitter sseEmitter,
+                                                       AtomicBoolean cancelFlag,
+                                                       Mode requestedMode) throws Exception {
+        return doWriteChapter(novelId, chapterNum, userIntent, styleCardId, llmConfigId,
+                sseEmitter, cancelFlag, requestedMode);
+    }
+
     private AgentExecutionResult doWriteChapter(String novelId, int chapterNum,
                                                  String userIntent, String styleCardId,
                                                  String llmConfigId,
                                                  SseEmitter sseEmitter,
                                                  AtomicBoolean cancelFlag) throws Exception {
+        return doWriteChapter(novelId, chapterNum, userIntent, styleCardId, llmConfigId,
+                sseEmitter, cancelFlag, null);
+    }
+
+    private AgentExecutionResult doWriteChapter(String novelId, int chapterNum,
+                                                 String userIntent, String styleCardId,
+                                                 String llmConfigId,
+                                                 SseEmitter sseEmitter,
+                                                 AtomicBoolean cancelFlag,
+                                                 Mode requestedMode) throws Exception {
         long startTime = System.currentTimeMillis();
 
         NovelAgentState.NovelAgentStateBuilder stateBuilder = NovelAgentState.builder()
@@ -154,7 +178,8 @@ public class MultiAgentNovelService {
         // FAST mode:   arc_check -> outline -> writing -> self_review -> summary -> post_process
         // STREAMING:   arc_check -> outline -> writing -> self_review -> continuity_validation -> summary -> post_process
         // FULL mode:   adds clue_planning + character_planning + world_validate + idea_select + validation + quality_scoring + audit_router
-        Mode mode = sseEmitter != null ? Mode.STREAMING : Mode.FULL;
+        Mode mode = requestedMode != null ? requestedMode
+                : (sseEmitter != null ? Mode.STREAMING : Mode.FULL);
         NovelAgentState finalState = runner.execute(state, mode);
 
         long elapsed = System.currentTimeMillis() - startTime;

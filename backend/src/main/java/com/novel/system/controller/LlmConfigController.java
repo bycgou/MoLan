@@ -33,6 +33,7 @@ public class LlmConfigController {
         config.setUserId(userId);
         log.info("创建模型配置: {}, 用户: {}", config.getConfigName(), userId);
         LlmConfig saved = llmConfigService.createConfig(config);
+        maskApiKey(saved);
         return ApiResponse.success("创建成功", saved);
     }
     
@@ -57,6 +58,7 @@ public class LlmConfigController {
         config.setConfigId(configId);
         config.setUserId(existing.getUserId()); // 保持原 owner，不允许篡改
         LlmConfig updated = llmConfigService.updateConfig(config);
+        maskApiKey(updated);
         return ApiResponse.success("更新成功", updated);
     }
     

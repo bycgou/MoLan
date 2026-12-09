@@ -23,6 +23,13 @@
           <el-option label="使用系统默认模型" value="" />
         </el-select>
       </el-form-item>
+      <el-form-item label="写作模式">
+        <el-select v-model="form.mode" placeholder="选择写作模式" style="width: 100%">
+          <el-option label="FAST（跳过规划与校验，快速出稿）" value="FAST" />
+          <el-option label="STREAMING（流式输出 + 轻量校验）" value="STREAMING" />
+          <el-option label="FULL（全部节点 + 人工介入）" value="FULL" />
+        </el-select>
+      </el-form-item>
       <el-form-item label="Strand类型">
         <el-select v-model="form.strandType" placeholder="选择剧情线类型" style="width: 100%">
           <el-option label="Quest（主线）" value="quest" />
@@ -100,6 +107,7 @@ export interface GenerateForm {
   strandType: string
   userIntent: string
   styleCardId: string
+  mode: string
 }
 
 const selectedIdeaIndex = ref(0)
@@ -109,6 +117,7 @@ const form = reactive<GenerateForm>({
   strandType: 'quest',
   userIntent: '',
   styleCardId: '',
+  mode: 'STREAMING',
 })
 
 watch(() => props.defaultChapterNum, (val) => {

@@ -11,12 +11,16 @@ import com.novel.system.mapper.NovelBaseMapper;
 import com.novel.system.mapper.NovelChapterMapper;
 import com.novel.system.mapper.NovelStyleBindingMapper;
 import com.novel.system.ai.graph.AgentExecutionResult;
+import com.novel.system.ai.graph.Mode;
 import com.novel.system.service.chapter.ChapterPostProcessService;
 import com.novel.system.service.chapter.ChapterSaveService;
 import com.novel.system.service.chapter.ChapterVersionService;
 import com.novel.system.service.chapter.MultiAgentNovelService;
 import com.novel.system.service.story.StoryStateService;
 import com.novel.system.ai.chain.ChapterGenerationChain;
+import com.novel.system.service.quota.QuotaDecision;
+import com.novel.system.service.quota.QuotaService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -60,6 +64,7 @@ public class StreamingChapterController {
     private final StoryStateService storyStateService;
     private final ChapterGenerationChain chapterGenerationChain;
     private final MultiAgentNovelService multiAgentNovelService;
+    private final com.novel.system.service.quota.QuotaService quotaService;
     private final ObjectMapper objectMapper;
     private final Executor securityContextIoExecutor;
 
@@ -78,13 +83,34 @@ public class StreamingChapterController {
         private String llmConfigId;
         private String styleCardId;
         private String userInstruction;
+        /**
+         * 写作模式：FAST / STREAMING / FULL。留空时沿用默认推导
+         * （有 SSE 通道走 STREAMING，否则走 FULL）。
+         */
+        private String mode;
     }
 
     /**
-     * SSE 流式写作 — 通过 GraphRunner(FAST) 执行
+     * 解析写作模式；非法值忽略，回落默认推导。
+     */
+    private Mode parseMode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Mode.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            log.warn("未知的写作模式 {}，回落到默认模式", raw);
+            return null;
+        }
+    }
+
+    /**
+     * SSE 流式写作 — 默认以 Mode.STREAMING 执行；请求体可显式指定 FAST / FULL
      */
     @PostMapping(value = "/stream-write", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamWrite(@RequestBody StreamWriteRequest request) {
+    public SseEmitter streamWrite(@RequestBody StreamWriteRequest request,
+                                  HttpServletRequest httpRequest) {
         // 防重复提交：同一小说+章节同时只能有一个流式生成
         String streamKey = request.getNovelId() + ":" + request.getChapterNum();
         if (activeStreams.putIfAbsent(streamKey, Boolean.TRUE) != null) {
@@ -95,6 +121,20 @@ public class StreamingChapterController {
                 rejectEmitter.complete();
             } catch (Exception ignored) {}
             return rejectEmitter;
+        }
+
+        // 按用户维度的配额校验：当日生成次数 + 并发任务上限
+        String userId = (String) httpRequest.getAttribute("userId");
+        QuotaDecision quota = quotaService.acquire(userId);
+        if (!quota.allowed()) {
+            activeStreams.remove(streamKey);
+            log.warn("生成请求被配额拒绝: userId={}, reason={}", userId, quota.reason());
+            SseEmitter deniedEmitter = new SseEmitter(1000L);
+            try {
+                deniedEmitter.send(SseEmitter.event().name("error").data(quota.reason()));
+                deniedEmitter.complete();
+            } catch (Exception ignored) {}
+            return deniedEmitter;
         }
 
         SseEmitter emitter = new SseEmitter(600_000L); // 10min 超时
@@ -151,8 +191,10 @@ public class StreamingChapterController {
                     }
                 }
 
-                // 通过 GraphRunner(FAST) 执行，WritingNode 会流式输出到 emitter
+                // 通过 GraphRunner 执行，WritingNode 会流式输出到 emitter
                 String finalStyleCardId = effectiveStyleCardId;
+                Mode requestedMode = parseMode(request.getMode());
+                log.info("流式生成写作模式: {}", requestedMode == null ? "默认" : requestedMode);
                 AgentExecutionResult result = multiAgentNovelService.writeChapterStreaming(
                         request.getNovelId(),
                         request.getChapterNum(),
@@ -160,7 +202,8 @@ public class StreamingChapterController {
                         finalStyleCardId,
                         request.getLlmConfigId(),
                         emitter,
-                        cancelFlag);
+                        cancelFlag,
+                        requestedMode);
 
                 // Graph 执行完成（WritingNode 流式已结束），获取结果
                 // 注意：GraphRunner 是同步的，writeChapterStreaming 返回时流式已完成
@@ -209,6 +252,7 @@ public class StreamingChapterController {
                 try { emitter.complete(); } catch (Exception ignored) {}
             } finally {
                 activeStreams.remove(streamKey);
+                quotaService.release(userId);
             }
         }, securityContextIoExecutor);
 

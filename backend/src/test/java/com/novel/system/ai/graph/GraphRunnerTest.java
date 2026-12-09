@@ -12,6 +12,40 @@ import static org.junit.jupiter.api.Assertions.*;
 class GraphRunnerTest {
 
     @Test
+    void nodeExecutionRecord_carriesPositiveDuration() {
+        GraphDefinition definition = GraphDefinition.builder()
+                .edge("arc_check", GraphDefinition.END)
+                .build();
+        GraphRunner runner = new GraphRunner(definition);
+        runner.register(new NovelGraphNode() {
+            @Override
+            public String nodeName() {
+                return "arc_check";
+            }
+
+            @Override
+            public NovelAgentState apply(NovelAgentState state) {
+                try {
+                    Thread.sleep(30);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return state;
+            }
+        });
+
+        NovelAgentState state = runner.execute(
+                NovelAgentState.builder().novelId("n1").chapterNum(1).build(), Mode.FULL);
+
+        assertFalse(state.getExecutionTrace().isEmpty(), "执行轨迹不应为空");
+        NodeExecutionRecord record = state.getExecutionTrace().get(0);
+        assertEquals("arc_check", record.nodeName());
+        // 此前 start 与 end 取同一个 Instant，durationMs 恒为 0
+        assertTrue(record.durationMs() > 0,
+                "节点耗时应为正值，实际=" + record.durationMs());
+    }
+
+    @Test
     void parallelExecutorShouldBeBoundedFixedThreadPool() throws Exception {
         GraphDefinition definition = GraphDefinition.builder()
                 .edge("start", "end")

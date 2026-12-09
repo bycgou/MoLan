@@ -51,10 +51,10 @@ class MultiAgentNovelServiceTest {
         when(postProcess.nodeName()).thenReturn("post_process");
         ContinuityValidationNode continuityValidation = mock(ContinuityValidationNode.class);
         when(continuityValidation.nodeName()).thenReturn("continuity_validation");
-        when(continuityValidation.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(continuityValidation.apply(any())).thenAnswer(inv -> inv.getArgument(0));
         FactLockViolationNode factLockViolation = mock(FactLockViolationNode.class);
         when(factLockViolation.nodeName()).thenReturn("fact_lock_violation");
-        when(factLockViolation.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(factLockViolation.apply(any())).thenAnswer(inv -> inv.getArgument(0));
 
         service = new MultiAgentNovelService(
                 arcCheck, outline, cluePlan, charPlan, worldValidate,
@@ -116,7 +116,7 @@ class MultiAgentNovelServiceTest {
         when(postProcess.apply(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // AuthorAgent returns APPROVE for all checkpoints
-        when(authorAgent.beforeNode(any(), any())).thenReturn(
+        lenient().when(authorAgent.beforeNode(any(), any())).thenReturn(
                 AuthorDirective.builder().action(AuthorDirective.Action.APPROVE).build());
 
         AgentExecutionResult result = service.writeChapter("n1", 1, null, null, null);
@@ -137,5 +137,81 @@ class MultiAgentNovelServiceTest {
         verify(qualityScoring).apply(any());
         verify(summary).apply(any());
         verify(postProcess).apply(any());
+    }
+
+    /**
+     * FAST 模式：跳过规划与校验类节点，只跑「卷纲检查 → 大纲 → 写作 → 反AI味门禁 → 自审 → 摘要 → 后处理」。
+     * 这条路径此前在代码里从未被选中（模式只在 STREAMING / FULL 之间二选一）。
+     */
+    @Test
+    void fastMode_skipsPlanningAndValidationNodes() throws Exception {
+        when(arcCheck.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(outline.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(writing.apply(any())).thenAnswer(inv -> {
+            NovelAgentState s = inv.getArgument(0);
+            return s.toBuilder().draftContent(NovelAgentState.DraftContent.builder()
+                    .content("章节内容").wordCount(4).build())
+                    .build();
+        });
+        when(deslopCheck.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(selfReview.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(summary.apply(any())).thenAnswer(inv -> {
+            NovelAgentState s = inv.getArgument(0);
+            return s.toBuilder().finalResult(NovelAgentState.FinalResult.builder()
+                    .finalContent("章节内容").wordCount(4).summary("指纹").build())
+                    .build();
+        });
+        when(postProcess.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        AgentExecutionResult result = service.writeChapterStreaming(
+                "n1", 1, null, null, null, null, null, Mode.FAST);
+
+        assertEquals("章节内容", result.getContent());
+
+        // FULL 模式专属的规划与校验节点在 FAST 下不应被执行
+        verify(cluePlan, never()).apply(any());
+        verify(charPlan, never()).apply(any());
+        verify(worldValidate, never()).apply(any());
+        verify(ideaSelect, never()).apply(any());
+        verify(validation, never()).apply(any());
+        verify(qualityScoring, never()).apply(any());
+        verify(auditRouter, never()).apply(any());
+
+        // 核心写作链路与收尾仍须执行
+        verify(writing).apply(any());
+        verify(deslopCheck).apply(any());
+        verify(selfReview).apply(any());
+        verify(summary).apply(any());
+        verify(postProcess).apply(any());
+    }
+
+    /**
+     * 未显式指定模式时：有 SSE 通道走 STREAMING，无通道走 FULL（沿用既有默认推导）。
+     */
+    @Test
+    void defaultModeWithoutEmitter_usesFull() throws Exception {
+        when(arcCheck.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(outline.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(cluePlan.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(charPlan.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(worldValidate.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(ideaSelect.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(writing.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(deslopCheck.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(selfReview.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(validation.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(qualityScoring.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(auditRouter.apply(any())).thenAnswer(inv -> {
+            NovelAgentState s = inv.getArgument(0);
+            return s.toBuilder().auditDecision("PASS").build();
+        });
+        when(summary.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(postProcess.apply(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.writeChapter("n1", 1, null, null, null);
+
+        verify(cluePlan).apply(any());
+        verify(validation).apply(any());
+        verify(auditRouter).apply(any());
     }
 }

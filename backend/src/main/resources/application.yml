@@ -160,6 +160,10 @@ novel:
   redis:
     # 部署环境 Redis 开启 ACL，仅授权 xpb: 前缀下的键
     key-prefix: ${REDIS_KEY_PREFIX:xpb:}
+  quota:
+    # 按用户维度的生成配额（计数落在 Redis，多实例部署同样有效）
+    daily-max: ${QUOTA_DAILY_MAX:200}          # 单用户当日生成次数上限
+    concurrent-max: ${QUOTA_CONCURRENT_MAX:2}   # 单用户并发生成任务上限
   validation:
     use-graded-audit: true  # 七维加权评分路由（关闭则退回 legacy 路由）
     pass-threshold: 60.0

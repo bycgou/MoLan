@@ -37,6 +37,20 @@ public class RedisKeyProvider {
         return prefix + "novel:cancel:";
     }
 
+    /**
+     * 按用户维度的当日生成计数键前缀，完整键形如 {@code xpb:quota:daily:{userId}:{yyyy-MM-dd}}。
+     */
+    public String quotaDaily() {
+        return prefix + "quota:daily:";
+    }
+
+    /**
+     * 按用户维度的在跑任务计数键前缀，完整键形如 {@code xpb:quota:concurrent:{userId}}。
+     */
+    public String quotaConcurrent() {
+        return prefix + "quota:concurrent:";
+    }
+
     public String prefix() {
         return prefix;
     }
