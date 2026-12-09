@@ -55,7 +55,7 @@
 
 | DTO | 状态 |
 | --- | --- |
-| `OutlineAgentResponse`、`SummaryAgentResponse` | 真正被使用：老链式服务解析 Agent 返回值（`backend/src/main/java/com/novel/system/service/chapter/ChapterGenerationServiceImpl.java:868`、`:924`） |
+| `OutlineAgentResponse`、`SummaryAgentResponse` | 真正被使用：老链式服务解析 Agent 返回值（`backend/src/main/java/com/novel/system/service/chapter/ChapterGenerationServiceImpl.java:894`、`:950`） |
 | `OutlineAgentRequest`、`WritingAgentRequest`、`WritingAgentResponse`、`SummaryAgentRequest` | **只有声明、没有生产调用点**（全仓检索仅命中自身文件与 `WritingAgent.java:84` 的 javadoc 引用） |
 
 ---
@@ -71,7 +71,7 @@
 | **读取 + 兜底 LLM 的混合节点** | `arc_check` | 优先读已落库的卷级编排，缺失时才兜底调 `ArcOrchestrationAgent` 生成（`backend/src/main/java/com/novel/system/ai/graph/ArcOrchestrationNode.java:38-52`；`backend/src/main/java/com/novel/system/service/orchestration/ArcOrchestrationServiceImpl.java:124`） |
 | **规则 / 工具节点**（确定性、无 LLM） | `deslop_check`、`continuity_validation`、`fact_lock_violation`、`idea_select` | 规则扫描 `DeslopCheckNode.java:69`；字符串匹配 `ContinuityValidationNode.java:40-54`；事实锁比对 `FactLockViolationNode.java:45-46`；思路选择直接取列表首条 `backend/src/main/java/com/novel/system/ai/graph/IdeaSelectionNode.java:22-24` |
 | **条件分支节点** | `audit_router` | 输出 `PASS`/`REWRITE`/`REPLAN`/`MANUAL_REVIEW`（`backend/src/main/java/com/novel/system/ai/graph/AuditRouterNode.java:136-270`），由图的条件边消费（`MultiAgentNovelService.java:61-67`） |
-| **并发汇聚节点** | `outline` → fan-out → fan-in | `clue_planning` 与 `character_planning` 并行跑，用 `MergeStrategy.chapterPlanMerge()` 拼回完整章纲（`MultiAgentNovelService.java:43-44`；`backend/src/main/java/com/novel/system/ai/graph/GraphRunner.java:168-211`） |
+| **并发汇聚节点** | `outline` → fan-out → fan-in | `clue_planning` 与 `character_planning` 并行跑，用 `MergeStrategy.chapterPlanMerge()` 拼回完整章纲（`MultiAgentNovelService.java:43-44`；`backend/src/main/java/com/novel/system/ai/graph/GraphRunner.java:170-213`） |
 | **作者审校节点** | 不是独立节点，而是挂在 `outline`/`writing`/`audit_router` 三个检查点上的钩子 | 第 4 章 |
 | **记忆读写 / 向量化节点** | `post_process` | 落库 + 后处理写记忆（`backend/src/main/java/com/novel/system/ai/graph/PostProcessNode.java:68`、`:73`），向量由 `ragService.saveSummary` 异步写入（`backend/src/main/java/com/novel/system/service/chapter/ChapterSaveService.java:162` → `backend/src/main/java/com/novel/system/ai/rag/RagServiceImpl.java:464-484`） |
 
@@ -160,7 +160,7 @@ String response = chatModelProvider.getStructuredModel(state.getLlmConfigId()).c
 
 三件事必须说准：
 
-1. **它不切换节点**。`handleRedirect` 先执行当前节点、再调 `afterNode`（`NodeExecutor.java:117-135`）；代码注释在 `:123-125` 明确写着「REDIRECT 不应跳过节点执行……然后继续执行当前节点，而非返回未执行的空状态」。**下一跳由图的边决定**（`GraphRunner.java:220-251`），与指令里的目标无关。
+1. **它不切换节点**。`handleRedirect` 先执行当前节点、再调 `afterNode`（`NodeExecutor.java:117-135`）；代码注释在 `:123-125` 明确写着「REDIRECT 不应跳过节点执行……然后继续执行当前节点，而非返回未执行的空状态」。**下一跳由图的边决定**（`GraphRunner.java:222-253`），与指令里的目标无关。
 2. **它改的是状态**。`applyRedirectDirective` 把 `auditDecision` 置为 `"REPLAN"`，并在目标为 `outline` 时清空 `chapterPlan` 与 `preWriteValidation`（`AuthorAgentImpl.java:163-176`）。
 3. **它的目标恒等于当前节点**。`parseDirective` 根本不解析目标字段，`beforeNode` 随后用 `directive.setTargetNode(nodeName)` 覆盖（`AuthorAgentImpl.java:61`）。所以「目标 == outline」只可能发生在 outline 检查点。
 
@@ -208,8 +208,8 @@ flowchart TD
 | `TracingChatModel` | 包装 `ChatModel`，调用结束后把 token 用量与耗时交给 recorder | `backend/src/main/java/com/novel/system/ai/graph/TracingChatModel.java:24-45`；工厂方法 `backend/src/main/java/com/novel/system/ai/graph/ChatModelProvider.java:60-64` | 工厂方法 `getTracingModel` 在**生产代码中没有调用点**（仅测试用例使用），因此 `state.llmCalls` 目前恒为空 |
 | `StateHelper.appendLlmCall` | 把一条 `LlmCallRecord` 追加进状态 | `backend/src/main/java/com/novel/system/ai/graph/StateHelper.java:45-49` | 生产代码未调用（仅测试调用） |
 | `AgentMetrics` | Micrometer 指标：节点耗时 / 重试 / 错误、LLM 调用次数与 token、单章总耗时、审校决策计数 | `backend/src/main/java/com/novel/system/ai/graph/AgentMetrics.java:22-55` | 已注册为 `@Component`，但计数入口（`recordNodeDuration` 等）在生产代码中无调用点 |
-| `NodeExecutionRecord` | 每次节点执行的名称 / 模式 / 起止时间 / 耗时 / 是否跳过 / 错误策略 / **当时的作者指令** / 元数据 | `backend/src/main/java/com/novel/system/ai/graph/NodeExecutionRecord.java:7-25` | 在用；轨迹经 `MultiAgentNovelService.java:168-171` 压平为字符串列表随接口返回 |
-| checkpoint SSE 事件 | 节点名 + action + rationale | `NodeExecutor.java:150-164`；前端接收 `frontend/src/views/NovelDetail.vue:828-833` | 前端有接收与展示代码，但见 §6.4——生产入口下不可达 |
+| `NodeExecutionRecord` | 每次节点执行的名称 / 模式 / 起止时间 / 耗时 / 是否跳过 / 错误策略 / **当时的作者指令** / 元数据 | `backend/src/main/java/com/novel/system/ai/graph/NodeExecutionRecord.java:7-25` | 在用；轨迹经 `MultiAgentNovelService.java:193-196` 压平为字符串列表随接口返回 |
+| checkpoint SSE 事件 | 节点名 + action + rationale | `NodeExecutor.java:150-164`；前端接收 `frontend/src/views/NovelDetail.vue:829-834` | 前端有接收与展示代码，但见 §6.4——生产入口下不可达 |
 
 结论：作者审校的决策**有留痕**（`NodeExecutionRecord.directive` + 服务端日志 `AuthorAgentImpl.java:63-66`、`:85`），但**逐次 LLM 调用的 token / 耗时在当前实现中并未被采集**——追踪包装器与指标埋点都已就位，却尚未接入节点执行路径。
 
@@ -217,13 +217,13 @@ flowchart TD
 
 ## 6. 实现边界（必须如实说明）
 
-1. **作者介入次数没有上限。** `AuthorAgentConfig.java:15` 声明了 `maxInterventions = 3`，但全仓检索该字段**只有这一处声明**，没有任何读取点（`getMaxInterventions()` 无调用方），该配置项实际不生效。作者审校的次数只被图的迭代上限 20 步与节点级重试预算间接约束（`GraphRunner.java:21`、`:86-92`；`GraphRunner.java:259-278`）。
-2. **系统内不存在「生成中途暂停等作者回答」的交互形态。** AuthorAgent 只有 `beforeNode` / `afterNode` 两个同步钩子（`AuthorAgent.java:5-7`），调用方 `NodeExecutor` 同步执行（`NodeExecutor.java:36`、`:55`）；状态里没有「等待人类输入」的字段，也没有「作者回复 → 恢复流程」的通道。checkpoint SSE 事件是单向推送（`NodeExecutor.java:159`），前端只把它 push 进列表展示（`frontend/src/views/NovelDetail.vue:828-833`）。唯一与人有关的挂起点是 `idea_select` 节点里的 `TODO: Human-in-the-Loop — 多个思路时暂停等待用户选择`（`IdeaSelectionNode.java:26`），该 TODO **尚未实现**，当前行为是直接取第一条思路（`IdeaSelectionNode.java:22-24`）。
+1. **作者介入次数没有上限。** `AuthorAgentConfig.java:15` 声明了 `maxInterventions = 3`，但全仓检索该字段**只有这一处声明**，没有任何读取点（`getMaxInterventions()` 无调用方），该配置项实际不生效。作者审校的次数只被图的迭代上限 20 步与节点级重试预算间接约束（`GraphRunner.java:21`、`:86-92`；`GraphRunner.java:261-280`）。
+2. **系统内不存在「生成中途暂停等作者回答」的交互形态。** AuthorAgent 只有 `beforeNode` / `afterNode` 两个同步钩子（`AuthorAgent.java:5-7`），调用方 `NodeExecutor` 同步执行（`NodeExecutor.java:36`、`:55`）；状态里没有「等待人类输入」的字段，也没有「作者回复 → 恢复流程」的通道。checkpoint SSE 事件是单向推送（`NodeExecutor.java:159`），前端只把它 push 进列表展示（`frontend/src/views/NovelDetail.vue:829-834`）。唯一与人有关的挂起点是 `idea_select` 节点里的 `TODO: Human-in-the-Loop — 多个思路时暂停等待用户选择`（`IdeaSelectionNode.java:26`），该 TODO **尚未实现**，当前行为是直接取第一条思路（`IdeaSelectionNode.java:22-24`）。
 3. **`REJECT` 的状态改写分支当前不可达。** `applyRejectionDirective`（`AuthorAgentImpl.java:137-161`）只在 `afterNode` 里被调用，而 `REJECT` 在 `NodeExecutor.java:44-46` 已提前返回，`afterNode` 不执行；因此该方法里的「清章纲 / 置 REWRITE」逻辑在当前实现中不会生效。
-4. **checkpoint SSE 事件在现有生产入口下不会真正发出。** 作者审校只在 `Mode.FULL` 触发（`NodeExecutor.java:35`），而模式是「有 `SseEmitter` 就 STREAMING、否则 FULL」（`MultiAgentNovelService.java:157`）——FULL 模式下没有 emitter，STREAMING 模式下没有作者审校，两者互斥。
+4. **checkpoint SSE 事件在默认的流式入口下不会真正发出。** 作者审校只在 `Mode.FULL` 触发（`NodeExecutor.java:35`），而默认模式是「有 `SseEmitter` 就 STREAMING、否则 FULL」（`MultiAgentNovelService.java:181-182`）——FULL 模式下没有 emitter，STREAMING 模式下没有作者审校，两者互斥。流式入口现已支持由请求体 `mode` 字段显式指定模式（`StreamingChapterController.java:90`、`:196`），指定 `mode=FULL` 时可让流式请求进入 FULL 并发出检查点事件，但默认路径仍不发。
 5. **`MANUAL_REVIEW` 不构成人工介入挂起点。** `AuditRouterNode.java:265-270` 只是把 `auditDecision` 置为该字符串，而生产图在 `audit_router` 上只定义了 PASS / REPLAN / REWRITE 三条条件边（`MultiAgentNovelService.java:61-67`）；`MANUAL_REVIEW` 会落到 `audit_router` 的兜底节点 `fact_lock_violation` 并继续走完流程。
-6. **不存在 Provider 自动切换，也不存在按配额限流。** `ChatModelProvider.getModel` 只按 id 取单个配置，取不到直接抛异常（`ChatModelProvider.java:30-41`），`LangChainConfig` 中同样没有 failover 逻辑。
-7. **没有独立的执行轨迹时间线页面。** 轨迹以字符串列表随接口返回（`MultiAgentNovelService.java:168-171`），节点级耗时以服务端日志为准。
+6. **不存在 Provider 自动切换。** `ChatModelProvider.getModel` 只按 id 取单个配置，取不到直接抛异常（`ChatModelProvider.java:30-41`），`LangChainConfig` 中同样没有 failover 逻辑。配额限流已实现（`service/quota/RedisQuotaService.java`），但它约束的是**本系统自身**的用户生成量，与上游模型供应商的配额无关。
+7. **没有独立的执行轨迹时间线页面。** 轨迹以字符串列表随接口返回（`MultiAgentNovelService.java:193-196`），节点级耗时以服务端日志为准。
 8. **无向量化节点级失败重试。** 向量写入在 `post_process` 之后异步进行（`ChapterSaveService.java:162`），失败只记录日志，不回滚章节。
 
 ---
